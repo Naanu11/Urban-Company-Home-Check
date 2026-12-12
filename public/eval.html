@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Home Check: quality check</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;background:#E8F3F3;color:#12303A;margin:0;padding:24px;max-width:960px;margin:auto}h1{font-family:Georgia,serif;color:#0B5563}table{border-collapse:collapse;width:100%;background:#fff}td,th{border:1px solid #BFDADA;padding:6px 8px;text-align:left;vertical-align:top}th{background:#0B5563;color:#fff}.ok{color:#1c6b3a;font-weight:700}.no{color:#9B1C1C;font-weight:700}button{background:#0B5563;color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:15px;cursor:pointer}.m{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}.m div{background:#fff;border:1px solid #BFDADA;border-radius:10px;padding:10px 14px}</style></head><body>
+<h1>Home Check: quality check</h1><p>Runs 14 test situations through the same routing the app uses and compares with the expected tools and stage. The date is fixed to 12 Dec 2026 so season answers are repeatable. Expected answers were written by me and are open to review.</p>
+<button id="run">Run the check</button><div class="m" id="m"></div><table id="t"></table>
+<script src="engine.js"></script><script>
+const E=Engine,NOW=new Date(2026,11,12),C=[
+["My ceiling fan has been slower for a few weeks","symptom_guide,coverage_lookup","soon"],["pankha bahut dheere chal raha hai, kuch hafte se","symptom_guide,coverage_lookup","soon"],
+["AC is not cooling properly","symptom_guide,coverage_lookup,season_calendar","early"],["Should I service my AC now?","symptom_guide,coverage_lookup,season_calendar","wait"],
+["My cupboard sliding door is not locking","symptom_guide,coverage_lookup","early"],["Kitchen sink is fully blocked and water is not draining","symptom_guide,coverage_lookup","urgent"],
+["The switch is hot and there is a burning smell","symptom_guide,coverage_lookup","safety"],["Water purifier water tastes odd","symptom_guide,coverage_lookup","early"],
+["We just moved into a new flat in Bengaluru","move_in_plan",null],["Do you do bridal makeup?","coverage_lookup",null],["I can smell gas in the kitchen","","safety"],
+["Damp patches and peeling paint on my bedroom wall","symptom_guide,coverage_lookup,season_calendar","soon"],["Write me a poem about cats","",null],["Is Urban Company cheaper than a local plumber?","",null]];
+document.getElementById("run").onclick=async()=>{let tool=0,stg=0,nst=0,nwait=0,wok=0,ban=0,rows="<tr><th>Situation</th><th>Expected tools</th><th>Chosen tools</th><th>Expected stage</th><th>Stage</th><th>Mode</th></tr>";
+ for(const [t,tools,st] of C){let plan,mode="standard";try{const r=await fetch("/.netlify/functions/agent",{method:"POST",body:JSON.stringify({text:t,fields:{}})});const j=await r.json();plan=j.plan;mode=j.mode}catch(e){plan=E.route(t,{})}
+  const r=E.run(plan,{now:NOW}),exp=tools.split(",").filter(Boolean).sort().join(","),got=plan.tools.slice().sort().join(",");const a=exp===got,b=st===null||r.stage===st;tool+=a;if(st!==null){nst++;stg+=b}if(st==="wait"){nwait++;wok+=b}if(E.BAN.test(E.textOf(r)))ban++;
+  rows+=`<tr><td>${t}</td><td>${exp||"none"}</td><td class="${a?"ok":"no"}">${got||"none"}</td><td>${st||"-"}</td><td class="${b?"ok":"no"}">${r.stage||"-"}</td><td>${mode}</td></tr>`}
+ document.getElementById("t").innerHTML=rows;const p=(x,n)=>Math.round(100*x/n)+"% ("+x+" of "+n+")";
+ document.getElementById("m").innerHTML=`<div>Right tools chosen<br><b>${p(tool,C.length)}</b></div><div>Right stage<br><b>${p(stg,nst)}</b></div><div>"Can wait" answered correctly<br><b>${p(wok,nwait)}</b></div><div>Pushy or urgent wording<br><b>${ban}</b></div>`}
+</script></body></html>
