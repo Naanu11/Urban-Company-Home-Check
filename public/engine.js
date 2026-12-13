@@ -70,7 +70,7 @@ function run(plan, ctx) {
   if (plan.intent === "redirect") { out.stage = "safety"; out.title = "This is an emergency, not a booking"; out.reason = "If there is a gas smell, fire, smoke, an electric shock or someone is hurt, leave the area, switch off the power if it is safe, and call your local emergency number first."; return out; }
   if (plan.intent === "clarify" || (!it && plan.intent !== "move_in")) { out.clarify = true; return out; }
   if (plan.tools.includes("coverage_lookup") && it) out.cover = { label: CAT[it.cat], status: it.st, item: it.n };
-  if (plan.intent === "move_in") { out.tasks = moveIn(now); return out; }
+  if (plan.intent === "move_in") { out.tasks = nextJobs(now, plan.first || "", plan.moved === undefined ? "week" : plan.moved); out.when = now; return out; }
   if (plan.intent === "coverage") return out;
   const sign = it.sg.find(s => s.re.test(plan.signs || "")) || null; out.item = it.n;
   let stage = "wait", why = "You haven't described a problem. Here is when this is worth checking.", left = null, q = [], steps = null;
@@ -81,17 +81,24 @@ function run(plan, ctx) {
     if (sign && sign.stage === "season") { stage = a <= 2 ? "soon" : "wait"; why = sign.w + (a <= 2 ? " The season is close, so a service now fits." : " The season is not close, so this can wait."); out.recheck = new Date(now.getFullYear(), (it.season - 3 + 12) % 12, 1); if (out.recheck < now) out.recheck.setFullYear(out.recheck.getFullYear() + 1); } }
   Object.assign(out, { stage, why, left, q, steps }); return out;
 }
-function moveIn(now) {
-  const y = now.getFullYear(), nxt = (mo, d) => { const x = new Date(y, mo - 1, d); return x < now ? new Date(y + 1, mo - 1, d) : x; }, add = d => new Date(now.getTime() + d * 864e5);
-  return [
-   { when: "First week", t: "Check taps, flush and drains for leaks and pressure", why: "Leaks are easiest to fix before the walls and floors are in use.", cat: "plumbing", due: add(7) },
-   { when: "First week", t: "Test switches, sockets and the fuse box", why: "Loose or warm points show up early.", cat: "electrical", due: add(7) },
-   { when: "First week", t: "Drilling and fittings: curtain rods, shelves, door latches", why: "Most people bundle these in the first days.", cat: "carpentry", due: add(7) },
-   { when: "First month", t: "Deep clean the bathrooms and kitchen if not done before moving in", why: "Easier while the house is still mostly empty.", cat: "cleaning", due: add(30) },
-   { when: "First month", t: "Check when the AC and water purifier were last serviced", why: "If you don't know, a service may be overdue.", cat: "appliance", due: add(30) },
-   { when: "Before the hot season", t: "Service the AC before March", why: "Avoids a breakdown in peak use.", cat: "appliance", due: nxt(2, 15) },
-   { when: "Before the monsoon", t: "Check walls and window frames for damp before June", why: "Seepage is worst in the monsoon.", cat: "painting", due: nxt(5, 15) },
-   { when: "Before winter", t: "Check the geyser before November", why: "Avoids a cold-water surprise.", cat: "appliance", due: nxt(10, 15) }];
+const ADD = {
+ cleaning: [["Look at bathroom fittings and drains for slow leaks", "Deep cleaning often shows drips and damp that were hidden.", "plumbing", 14], ["Check the AC filters if you use an AC", "Dust from a clean-up settles in the filters.", "appliance", 14]],
+ appliance: [["Test the switch and socket the appliance uses", "A heavy appliance can loosen a point over time.", "electrical", 14], ["Check the date on your water purifier filters", "Often missed when other appliances are serviced.", "appliance", 21]],
+ fixit: [["Look for damp near the pipes or walls that were worked on", "Small leaks can show up a few weeks after a repair.", "painting", 21], ["Test other switches and door latches", "A repair visit often shows other loose parts.", "carpentry", 14]],
+ painting: [["Check window frames and the roof edge for damp before the rains", "New paint can hide seepage until the monsoon.", "painting", 30], ["Clean floors and fittings of paint dust", "Dust settles everywhere after painting.", "cleaning", 7]],
+ pest: [["Ask the professional how long to wait before cleaning treated areas", "Cleaning too soon can undo the treatment.", "cleaning", 3]] };
+const SKIP = { cleaning: ["cleaning"], appliance: ["appliance"], fixit: ["plumbing", "electrical", "carpentry"], painting: ["painting"], pest: [], other: [] };
+function nextJobs(now, first, moved) {
+  const y = now.getFullYear(), cur = now.getMonth() + 1, add = d => new Date(now.getTime() + d * 864e5), skip = SKIP[first] || [], out = [];
+  const MV = [["week", "Check taps, flush and drains for leaks and pressure", "Leaks are easiest to fix before the walls and floors are in use.", "plumbing", 7], ["week", "Test switches, sockets and the fuse box", "Loose or warm points show up early.", "electrical", 7],
+   ["week", "Drilling and fittings: curtain rods, shelves, door latches", "Most people bundle these in the first days.", "carpentry", 7], ["month", "Deep clean the bathrooms and kitchen if not done before moving in", "Easier while the house is still mostly empty.", "cleaning", 30],
+   ["month", "Check when the AC and water purifier were last serviced", "If you don't know, a service may be overdue.", "appliance", 30]];
+  if (moved === "week" || moved === "month") MV.forEach(([w, t, why, cat, d]) => { if (w === "week" && moved !== "week") return; if (!skip.includes(cat)) out.push({ kind: "Because you just moved in", t, why, cat, due: add(d) }); });
+  (ADD[first] || []).forEach(([t, why, cat, d]) => out.push({ kind: "Worth a look after your first booking", t, why, cat, due: add(d) }));
+  [["Service the AC before March", "Avoids a breakdown in peak use.", "appliance", 3], ["Check walls and window frames for damp before June", "Seepage is worst in the monsoon.", "painting", 6], ["Check the geyser before November", "Avoids a cold-water surprise.", "appliance", 11]].forEach(([t, why, cat, m]) => {
+    let st = new Date(y, m - 1, 1); if (st < now) st = new Date(y + 1, m - 1, 1); const due = new Date(st.getTime() - 14 * 864e5), days = (due - now) / 864e5;
+    if (cur === m || (days <= 100 && days >= -14)) out.push({ kind: cur === m ? "This season, now" : "Coming up in the next 3 months", t, why, cat, due: cur === m || days < 3 ? add(3) : due }); });
+  return out.slice(0, 6);
 }
 function textOf(r) { return JSON.stringify([r.why, r.left, r.q, r.steps, r.tasks && r.tasks.map(t => t.t + t.why)]); }
 return { ITEMS, CAT, LABEL, ORDER, TOOLS, INTENTS, BAN, route, sanitize, run, textOf, detectItem,
